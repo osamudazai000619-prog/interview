@@ -16,15 +16,15 @@ spring:
 
   # PostgreSQL数据库配置
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:interview_guide}
-    username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD:123456}
+    url: jdbc:postgresql://localhost:5432/ai_it_interview
+    username: postgres
+    password: Mzshbanh0
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
       ddl-auto: create #首次启动用 create，表创建成功后，改回 update
-    show-sql: false
+    show-sql: true
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
@@ -42,7 +42,7 @@ spring:
     redisson:
       config: |
         singleServerConfig:
-          address: "redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}"
+          address: "redis://localhost:6379"
           database: 0
           connectionMinimumIdleSize: 10
           connectionPoolSize: 64
@@ -53,7 +53,7 @@ spring:
   ai:
     openai:
       base-url: https://dashscope.aliyuncs.com/compatible-mode
-      api-key: ${AI_BAILIAN_API_KEY}
+      api-key: sk-612c947cb3024ae29bc1cae71ac1b32f
       chat:
         options:
           model: ${AI_MODEL:qwen-plus}
@@ -93,7 +93,10 @@ app:
         min-score-short: ${APP_AI_RAG_MIN_SCORE_SHORT:0.18}
         min-score-default: ${APP_AI_RAG_MIN_SCORE_DEFAULT:0.28}
   interview:
-    follow-up-count: ${APP_INTERVIEW_FOLLOW_UP_COUNT:1}
+    # 同一主问题下最多允许的动态追问条数（提交答案后由轻量模型判定是否生成）
+    follow-up-count: ${APP_INTERVIEW_FOLLOW_UP_COUNT:2}
+    # 追问判定与生成使用的模型（如 DashScope 的 qwen-flash，可通过环境变量覆盖）
+    follow-up-model: ${APP_INTERVIEW_FOLLOW_UP_MODEL:qwen-flash}
     evaluation:
       batch-size: ${APP_INTERVIEW_EVALUATION_BATCH_SIZE:8}
   resume:
@@ -106,12 +109,11 @@ app:
 
   # RustFS (S3兼容) 存储配置
   storage:
-    endpoint: ${APP_STORAGE_ENDPOINT:http://localhost:9000}
-    access-key: ${APP_STORAGE_ACCESS_KEY:wr45VXJZhCxc6FAWz0YR}
-    secret-key: ${APP_STORAGE_SECRET_KEY:GtKxV57WJkpw4CvASPBzTy2DYElLnRqh8dIXQa0m}
-    bucket: ${APP_STORAGE_BUCKET:interview-guide}
-    region: ${APP_STORAGE_REGION:us-east-1}
-  
+    endpoint: http://localhost:9000
+    access-key: admin
+    secret-key: Mzshbanh0
+    bucket: interview-guide
+    region: us-east-1
   # CORS配置 - React前端
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:80}

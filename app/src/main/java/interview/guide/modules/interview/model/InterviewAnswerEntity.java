@@ -55,6 +55,12 @@ public class InterviewAnswerEntity {
     // 关键点 (JSON)
     @Column(columnDefinition = "TEXT")
     private String keyPointsJson;
+
+    // ==========================================
+    // 【新增】声学特征与软实力 (JSON格式)
+    // ==========================================
+    @Column(columnDefinition = "TEXT")
+    private String acousticFeatureJson;
     
     // 回答时间
     @Column(nullable = false)
@@ -144,6 +150,15 @@ public class InterviewAnswerEntity {
     
     public void setKeyPointsJson(String keyPointsJson) {
         this.keyPointsJson = keyPointsJson;
+    }
+
+    // 【新增】Getter 和 Setter
+    public String getAcousticFeatureJson() {
+        return acousticFeatureJson;
+    }
+
+    public void setAcousticFeatureJson(String acousticFeatureJson) {
+        this.acousticFeatureJson = acousticFeatureJson;
     }
     
     public LocalDateTime getAnsweredAt() {

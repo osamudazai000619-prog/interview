@@ -147,17 +147,29 @@ public class AnswerEvaluationService {
     /**
      * 构建问答记录字符串
      */
+    /**
+     * 构建问答记录字符串 (喂给大模型的原始物料)
+     */
     private String buildQARecords(List<InterviewQuestionDTO> questions) {
         StringBuilder sb = new StringBuilder();
         for (InterviewQuestionDTO q : questions) {
             sb.append(String.format("问题%d [%s]: %s\n", 
                 q.questionIndex() + 1, q.category(), q.question()));
-            sb.append(String.format("回答: %s\n\n", 
+            
+            sb.append(String.format("回答文本: %s\n", 
                 q.userAnswer() != null ? q.userAnswer() : "(未回答)"));
+            
+            // ==========================================
+            // 【新增】如果存在声学特征，强行塞入 AI 的视野中
+            // ==========================================
+            if (q.acousticFeature() != null && !q.acousticFeature().isBlank()) {
+                sb.append(String.format("【语音软实力特征】: %s\n", q.acousticFeature()));
+            }
+            
+            sb.append("\n"); // 留空行分隔下一个问题
         }
         return sb.toString();
     }
-
     private List<BatchEvaluationResult> evaluateInBatches(
         String sessionId,
         String resumeSummary,

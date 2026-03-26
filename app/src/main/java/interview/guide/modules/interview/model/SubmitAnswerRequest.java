@@ -16,5 +16,8 @@ public record SubmitAnswerRequest(
     Integer questionIndex,
     
     @NotBlank(message = "答案不能为空")
-    String answer
+    String answer,
+
+    // 【新增】声学特征（可选，向前兼容纯文本模式）
+    String acousticFeature
 ) {}

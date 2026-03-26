@@ -6,6 +6,7 @@ import interview.guide.modules.interview.model.*;
 import interview.guide.modules.interview.service.InterviewHistoryService;
 import interview.guide.modules.interview.service.InterviewPersistenceService;
 import interview.guide.modules.interview.service.InterviewSessionService;
+import interview.guide.modules.interview.service.QwenAsrService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -29,7 +30,8 @@ public class InterviewController {
     private final InterviewSessionService sessionService;
     private final InterviewHistoryService historyService;
     private final InterviewPersistenceService persistenceService;
-    
+    private final QwenAsrService qwenAsrService;
+
     /**
      * 创建面试会话
      */
@@ -58,7 +60,7 @@ public class InterviewController {
         return Result.success(sessionService.getCurrentQuestionResponse(sessionId));
     }
     
-    /**
+   /**
      * 提交答案
      */
     @PostMapping("/api/interview/sessions/{sessionId}/answers")
@@ -68,9 +70,16 @@ public class InterviewController {
             @RequestBody Map<String, Object> body) {
         Integer questionIndex = (Integer) body.get("questionIndex");
         String answer = (String) body.get("answer");
-        log.info("提交答案: 会话{}, 问题{}", sessionId, questionIndex);
-        SubmitAnswerRequest request = new SubmitAnswerRequest(sessionId, questionIndex, answer);
-        SubmitAnswerResponse response = sessionService.submitAnswer(request);
+        Integer currentRound = (Integer) body.getOrDefault("currentRound", 0);
+        
+        // 【新增】尝试从前端 JSON 获取声学特征（纯文本时为 null，不影响）
+        String acousticFeature = (String) body.get("acousticFeature"); 
+        
+        log.info("提交答案: 会话{}, 问题{}, 轮次{}", sessionId, questionIndex, currentRound);
+        
+        // 【修改】构造函数多加一个 acousticFeature 参数
+        SubmitAnswerRequest request = new SubmitAnswerRequest(sessionId, questionIndex, answer, acousticFeature);
+        SubmitAnswerResponse response = sessionService.submitAnswer(request, currentRound); 
         return Result.success(response);
     }
     
@@ -102,12 +111,17 @@ public class InterviewController {
             @RequestBody Map<String, Object> body) {
         Integer questionIndex = (Integer) body.get("questionIndex");
         String answer = (String) body.get("answer");
+        
+        // 【新增】
+        String acousticFeature = (String) body.get("acousticFeature");
+        
         log.info("暂存答案: 会话{}, 问题{}", sessionId, questionIndex);
-        SubmitAnswerRequest request = new SubmitAnswerRequest(sessionId, questionIndex, answer);
+        
+        // 【修改】
+        SubmitAnswerRequest request = new SubmitAnswerRequest(sessionId, questionIndex, answer, acousticFeature);
         sessionService.saveAnswer(request);
         return Result.success(null);
     }
-    
     /**
      * 提前交卷
      */
@@ -156,5 +170,36 @@ public class InterviewController {
         log.info("删除面试会话: {}", sessionId);
         persistenceService.deleteSessionBySessionId(sessionId);
         return Result.success(null);
+    }
+    // =================================================================
+    // 【新增】以下为语音转文字与特征提取模块
+    // =================================================================
+
+    // 【新增】注入刚刚写好的 ASR 服务
+    // 注意：如果你是在现有的 Controller 里加这行，请确保类上有 @RequiredArgsConstructor，
+    // 或者在原有的依赖注入里加上它。由于我们不好改你顶部的代码，建议你手动在顶部加上：
+    // private final interview.guide.modules.interview.service.QwenAsrService qwenAsrService;
+
+    /**
+     * 【新增接口】处理前端上传的录音文件，同步返回识别文本和软实力特征
+     */
+  /**
+     * 【新增接口】处理前端上传的录音文件，同步返回识别文本和软实力特征
+     */
+    @PostMapping(value = "/api/interview/audio/recognize", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Result<Map<String, String>> recognizeAudio(@RequestPart("file") org.springframework.web.multipart.MultipartFile file) {
+        log.info("接收到语音识别请求，文件大小: {} bytes", file.getSize());
+        
+        // 1. 调用 ASR 服务处理真实语音
+        QwenAsrService.AsrResult result = qwenAsrService.recognizeAndExtractFeatures(file);
+        
+        // 2. 组装真实的返回结果
+        Map<String, String> responseData = Map.of(
+            "text", result.text(), 
+            "acousticFeature", result.acousticFeatureJson()
+        );
+        
+        return Result.success(responseData);
+
     }
 }

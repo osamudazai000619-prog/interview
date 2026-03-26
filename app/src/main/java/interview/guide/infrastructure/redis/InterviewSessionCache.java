@@ -50,21 +50,30 @@ public class InterviewSessionCache {
         private String sessionId;
         private String resumeText;
         private Long resumeId;
-        private String questionsJson;  // 序列化的问题列表
+        private String questionsJson;
         private int currentIndex;
         private SessionStatus status;
+
+        // 新增字段
+        private String chatHistory;
+        private Integer currentRound;
+        private String currentTopic;
+        private Integer topicDepth;
 
         public CachedSession() {
         }
 
         public CachedSession(String sessionId, String resumeText, Long resumeId,
-                            List<InterviewQuestionDTO> questions, int currentIndex,
-                            SessionStatus status, ObjectMapper objectMapper) {
+                             List<InterviewQuestionDTO> questions, int currentIndex,
+                             SessionStatus status, ObjectMapper objectMapper) {
             this.sessionId = sessionId;
             this.resumeText = resumeText;
             this.resumeId = resumeId;
             this.currentIndex = currentIndex;
             this.status = status;
+            // 新增字段初始化默认值
+            this.currentRound = 0;
+            this.topicDepth = 0;
             try {
                 this.questionsJson = objectMapper.writeValueAsString(questions);
             } catch (JacksonException e) {
@@ -72,6 +81,7 @@ public class InterviewSessionCache {
             }
         }
 
+        // getQuestions 方法保持不变
         public List<InterviewQuestionDTO> getQuestions(ObjectMapper objectMapper) {
             try {
                 return objectMapper.readValue(questionsJson, new TypeReference<>() {});
@@ -160,6 +170,31 @@ public class InterviewSessionCache {
             }
         });
     }
+
+    /**
+     * 更新对话历史
+     */
+    public void updateChatHistory(String sessionId, String chatHistory) {
+        getSession(sessionId).ifPresent(session -> {
+            session.setChatHistory(chatHistory);
+            String key = buildSessionKey(sessionId);
+            redisService.set(key, session, SESSION_TTL);
+            log.debug("更新对话历史: sessionId={}", sessionId);
+        });
+    }
+
+    /**
+     * 更新当前轮次
+     */
+    public void updateCurrentRound(String sessionId, Integer round) {
+        getSession(sessionId).ifPresent(session -> {
+            session.setCurrentRound(round);
+            String key = buildSessionKey(sessionId);
+            redisService.set(key, session, SESSION_TTL);
+            log.debug("更新当前轮次: sessionId={}, round={}", sessionId, round);
+        });
+    }
+
 
     /**
      * 删除会话缓存

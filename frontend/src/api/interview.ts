@@ -14,7 +14,7 @@ export const interviewApi = {
    */
   async createSession(req: CreateInterviewRequest): Promise<InterviewSession> {
     return request.post<InterviewSession>('/api/interview/sessions', req, {
-      timeout: 180000, // 3分钟超时，AI生成问题需要时间
+      timeout: 180000,
     });
   },
 
@@ -38,9 +38,13 @@ export const interviewApi = {
   async submitAnswer(req: SubmitAnswerRequest): Promise<SubmitAnswerResponse> {
     return request.post<SubmitAnswerResponse>(
       `/api/interview/sessions/${req.sessionId}/answers`,
-      { questionIndex: req.questionIndex, answer: req.answer },
       {
-        timeout: 180000, // 3分钟超时
+        questionIndex: req.questionIndex,
+        answer: req.answer,
+        currentRound: req.currentRound
+      },
+      {
+        timeout: 180000,
       }
     );
   },
@@ -50,7 +54,7 @@ export const interviewApi = {
    */
   async getReport(sessionId: string): Promise<InterviewReport> {
     return request.get<InterviewReport>(`/api/interview/sessions/${sessionId}/report`, {
-      timeout: 180000, // 3分钟超时，AI评估需要时间
+      timeout: 180000,
     });
   },
 
@@ -61,7 +65,6 @@ export const interviewApi = {
     try {
       return await request.get<InterviewSession>(`/api/interview/sessions/unfinished/${resumeId}`);
     } catch {
-      // 如果没有未完成的会话，返回null
       return null;
     }
   },
