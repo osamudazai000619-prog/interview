@@ -159,45 +159,48 @@ export default function Interview({ resumeText, resumeId, onBack, onInterviewCom
     }
   };
 
-    const handleSubmitAnswer = async () => {
-    if (!answer.trim() || !session || !currentQuestion) return;
+  const handleSubmitAnswer = async () => {
+  if (!answer.trim() || !session || !currentQuestion) return;
 
-    setIsSubmitting(true);
+  setIsSubmitting(true);
 
-    const userMessage: Message = {
-      type: 'user',
-      content: answer
-    };
-    setMessages(prev => [...prev, userMessage]);
-
-    try {
-      const response = await interviewApi.submitAnswer({
-        sessionId: session.sessionId,
-        questionIndex: currentQuestion.questionIndex,
-        answer: answer.trim()
-      });
-
-      setAnswer('');
-
-      if (response.hasNextQuestion && response.nextQuestion) {
-        setCurrentQuestion(response.nextQuestion);
-        setMessages(prev => [...prev, {
-          type: 'interviewer',
-          content: response.nextQuestion!.question,
-          category: response.nextQuestion!.category,
-          questionIndex: response.nextQuestion!.questionIndex
-        }]);
-      } else {
-        // 面试已完成，评估将在后台进行，跳转到面试记录页
-        onInterviewComplete();
-      }
-    } catch (err) {
-      setError('提交答案失败，请重试');
-      console.error(err);
-    } finally {
-      setIsSubmitting(false);
-    }
+  const userMessage: Message = {
+    type: 'user',
+    content: answer
   };
+  setMessages(prev => [...prev, userMessage]);
+
+  try {
+    // 获取当前轮次（即当前已提交的答案数量 + 1）
+    const currentRound = messages.filter(m => m.type === 'user').length + 1;
+    
+    const response = await interviewApi.submitAnswer({
+      sessionId: session.sessionId,
+      questionIndex: currentQuestion.questionIndex,
+      answer: answer.trim(),
+      currentRound: currentRound  // 新增：传入当前轮次
+    });
+
+    setAnswer('');
+
+    if (response.hasNextQuestion && response.nextQuestion) {
+      setCurrentQuestion(response.nextQuestion);
+      setMessages(prev => [...prev, {
+        type: 'interviewer',
+        content: response.nextQuestion!.question,
+        category: response.nextQuestion!.category,
+        questionIndex: response.nextQuestion!.questionIndex
+      }]);
+    } else {
+      onInterviewComplete();
+    }
+  } catch (err) {
+    setError('提交答案失败，请重试');
+    console.error(err);
+  } finally {
+    setIsSubmitting(false);
+  }
+};
 
   const handleCompleteEarly = async () => {
     if (!session) return;

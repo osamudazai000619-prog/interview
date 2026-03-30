@@ -117,6 +117,21 @@ public class InterviewPersistenceService {
             sessionRepository.save(session);
         }
     }
+
+
+    /**
+     * 更新对话历史
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void updateChatHistory(String sessionId, String chatHistory, Integer currentRound) {
+        Optional<InterviewSessionEntity> sessionOpt = sessionRepository.findBySessionId(sessionId);
+        if (sessionOpt.isPresent()) {
+            InterviewSessionEntity session = sessionOpt.get();
+            session.setChatHistory(chatHistory);
+            session.setCurrentRound(currentRound);
+            sessionRepository.save(session);
+        }
+    }
     
     /**
      * 保存面试答案

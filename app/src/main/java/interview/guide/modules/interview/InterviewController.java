@@ -68,9 +68,10 @@ public class InterviewController {
             @RequestBody Map<String, Object> body) {
         Integer questionIndex = (Integer) body.get("questionIndex");
         String answer = (String) body.get("answer");
-        log.info("提交答案: 会话{}, 问题{}", sessionId, questionIndex);
+        Integer currentRound = (Integer) body.getOrDefault("currentRound", 0);  // 新增这一行
+        log.info("提交答案: 会话{}, 问题{}, 轮次{}", sessionId, questionIndex, currentRound);  // 修改这一行，增加轮次日志
         SubmitAnswerRequest request = new SubmitAnswerRequest(sessionId, questionIndex, answer);
-        SubmitAnswerResponse response = sessionService.submitAnswer(request);
+        SubmitAnswerResponse response = sessionService.submitAnswer(request, currentRound);  // 修改这一行，传入 currentRound
         return Result.success(response);
     }
     

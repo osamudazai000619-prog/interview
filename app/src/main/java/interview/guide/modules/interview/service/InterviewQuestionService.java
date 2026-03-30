@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -28,71 +29,60 @@ import java.util.stream.Collectors;
  */
 @Service
 public class InterviewQuestionService {
-    
+
     private static final Logger log = LoggerFactory.getLogger(InterviewQuestionService.class);
-    
+
     private final ChatClient chatClient;
     private final PromptTemplate systemPromptTemplate;
     private final PromptTemplate userPromptTemplate;
+    private final PromptTemplate dynamicSystemPromptTemplate;
+    private final PromptTemplate dynamicUserPromptTemplate;
     private final BeanOutputConverter<QuestionListDTO> outputConverter;
     private final StructuredOutputInvoker structuredOutputInvoker;
     private final int followUpCount;
-    
+
     // 问题类型权重分配（按优先级）
-    private static final double PROJECT_RATIO = 0.20;      // 20% 项目经历
-    private static final double MYSQL_RATIO = 0.20;        // 20% MySQL
-    private static final double REDIS_RATIO = 0.20;        // 20% Redis
-    private static final double JAVA_BASIC_RATIO = 0.10;   // 10% Java基础
-    private static final double JAVA_COLLECTION_RATIO = 0.10; // 10% 集合
-    private static final double JAVA_CONCURRENT_RATIO = 0.10; // 10% 并发
+    private static final double PROJECT_RATIO = 0.20;
+    private static final double MYSQL_RATIO = 0.20;
+    private static final double REDIS_RATIO = 0.20;
+    private static final double JAVA_BASIC_RATIO = 0.10;
+    private static final double JAVA_COLLECTION_RATIO = 0.10;
+    private static final double JAVA_CONCURRENT_RATIO = 0.10;
     private static final int MAX_FOLLOW_UP_COUNT = 2;
-    
-    // 中间DTO用于接收AI响应
-    private record QuestionListDTO(
-        List<QuestionDTO> questions
-    ) {}
-    
-    private record QuestionDTO(
-        String question,
-        String type,
-        String category,
-        List<String> followUps
-    ) {}
-    
+
+    private record QuestionListDTO(List<QuestionDTO> questions) {}
+    private record QuestionDTO(String question, String type, String category, List<String> followUps) {}
+
     public InterviewQuestionService(
             ChatClient.Builder chatClientBuilder,
             StructuredOutputInvoker structuredOutputInvoker,
             @Value("classpath:prompts/interview-question-system.st") Resource systemPromptResource,
             @Value("classpath:prompts/interview-question-user.st") Resource userPromptResource,
+            @Value("classpath:prompts/interview-dynamic-system.st") Resource dynamicSystemPromptResource,
+            @Value("classpath:prompts/interview-dynamic-user.st") Resource dynamicUserPromptResource,
             @Value("${app.interview.follow-up-count:1}") int followUpCount) throws IOException {
         this.chatClient = chatClientBuilder.build();
         this.structuredOutputInvoker = structuredOutputInvoker;
         this.systemPromptTemplate = new PromptTemplate(systemPromptResource.getContentAsString(StandardCharsets.UTF_8));
         this.userPromptTemplate = new PromptTemplate(userPromptResource.getContentAsString(StandardCharsets.UTF_8));
+        this.dynamicSystemPromptTemplate = new PromptTemplate(dynamicSystemPromptResource.getContentAsString(StandardCharsets.UTF_8));
+        this.dynamicUserPromptTemplate = new PromptTemplate(dynamicUserPromptResource.getContentAsString(StandardCharsets.UTF_8));
         this.outputConverter = new BeanOutputConverter<>(QuestionListDTO.class);
         this.followUpCount = Math.max(0, Math.min(followUpCount, MAX_FOLLOW_UP_COUNT));
     }
-    
+
     /**
      * 生成面试问题
-     * 
-     * @param resumeText 简历文本
-     * @param questionCount 问题数量
-     * @param historicalQuestions 历史问题列表（可选）
-     * @return 面试问题列表
      */
     public List<InterviewQuestionDTO> generateQuestions(String resumeText, int questionCount, List<String> historicalQuestions) {
-        log.info("开始生成面试问题，简历长度: {}, 问题数量: {}, 历史问题数: {}", 
-            resumeText.length(), questionCount, historicalQuestions != null ? historicalQuestions.size() : 0);
-        
-        // 计算各类型问题数量
+        log.info("开始生成面试问题，简历长度: {}, 问题数量: {}, 历史问题数: {}",
+                resumeText.length(), questionCount, historicalQuestions != null ? historicalQuestions.size() : 0);
+
         QuestionDistribution distribution = calculateDistribution(questionCount);
-        
+
         try {
-            // 加载系统提示词
             String systemPrompt = systemPromptTemplate.render();
-            
-            // 加载用户提示词并填充变量
+
             Map<String, Object> variables = new HashMap<>();
             variables.put("questionCount", questionCount);
             variables.put("projectCount", distribution.project);
@@ -104,63 +94,49 @@ public class InterviewQuestionService {
             variables.put("springCount", distribution.spring);
             variables.put("followUpCount", followUpCount);
             variables.put("resumeText", resumeText);
-            
-            // 添加历史问题
+
             if (historicalQuestions != null && !historicalQuestions.isEmpty()) {
-                String historicalText = String.join("\n", historicalQuestions);
-                variables.put("historicalQuestions", historicalText);
+                variables.put("historicalQuestions", String.join("\n", historicalQuestions));
             } else {
                 variables.put("historicalQuestions", "暂无历史提问");
             }
-            
+
             String userPrompt = userPromptTemplate.render(variables);
-            
-            // 添加格式指令到系统提示词
             String systemPromptWithFormat = systemPrompt + "\n\n" + outputConverter.getFormat();
-            
-            // 调用AI
+
             QuestionListDTO dto;
             try {
                 dto = structuredOutputInvoker.invoke(
-                    chatClient,
-                    systemPromptWithFormat,
-                    userPrompt,
-                    outputConverter,
-                    ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED,
-                    "面试问题生成失败：",
-                    "结构化问题生成",
-                    log
+                        chatClient,
+                        systemPromptWithFormat,
+                        userPrompt,
+                        outputConverter,
+                        ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED,
+                        "面试问题生成失败：",
+                        "结构化问题生成",
+                        log
                 );
                 log.debug("AI响应解析成功: questions count={}", dto.questions().size());
             } catch (Exception e) {
                 log.error("面试问题生成AI调用失败: {}", e.getMessage(), e);
-                throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED, 
-                    "面试问题生成失败：" + e.getMessage());
+                throw new BusinessException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED,
+                        "面试问题生成失败：" + e.getMessage());
             }
-            
-            // 转换为业务对象
+
             List<InterviewQuestionDTO> questions = convertToQuestions(dto);
             log.info("成功生成 {} 个面试问题", questions.size());
-            
             return questions;
-            
+
         } catch (Exception e) {
             log.error("生成面试问题失败: {}", e.getMessage(), e);
-            // 返回默认问题集
             return generateDefaultQuestions(questionCount);
         }
     }
 
-    /**
-     * 生成面试问题（不带历史问题）
-     */
     public List<InterviewQuestionDTO> generateQuestions(String resumeText, int questionCount) {
         return generateQuestions(resumeText, questionCount, null);
     }
-    
-    /**
-     * 计算各类型问题分布
-     */
+
     private QuestionDistribution calculateDistribution(int total) {
         int project = Math.max(1, (int) Math.round(total * PROJECT_RATIO));
         int mysql = Math.max(1, (int) Math.round(total * MYSQL_RATIO));
@@ -169,21 +145,12 @@ public class InterviewQuestionService {
         int javaCollection = (int) Math.round(total * JAVA_COLLECTION_RATIO);
         int javaConcurrent = (int) Math.round(total * JAVA_CONCURRENT_RATIO);
         int spring = total - project - mysql - redis - javaBasic - javaCollection - javaConcurrent;
-        
-        // 确保至少有1个
         spring = Math.max(0, spring);
-        
         return new QuestionDistribution(project, mysql, redis, javaBasic, javaCollection, javaConcurrent, spring);
     }
-    
-    private record QuestionDistribution(
-        int project, int mysql, int redis, 
-        int javaBasic, int javaCollection, int javaConcurrent, int spring
-    ) {}
-    
-    /**
-     * 转换DTO为业务对象
-     */
+
+    private record QuestionDistribution(int project, int mysql, int redis, int javaBasic, int javaCollection, int javaConcurrent, int spring) {}
+
     private List<InterviewQuestionDTO> convertToQuestions(QuestionListDTO dto) {
         List<InterviewQuestionDTO> questions = new ArrayList<>();
         int index = 0;
@@ -203,19 +170,18 @@ public class InterviewQuestionService {
             List<String> followUps = sanitizeFollowUps(q.followUps());
             for (int i = 0; i < followUps.size(); i++) {
                 questions.add(InterviewQuestionDTO.create(
-                    index++,
-                    followUps.get(i),
-                    type,
-                    buildFollowUpCategory(q.category(), i + 1),
-                    true,
-                    mainQuestionIndex
+                        index++,
+                        followUps.get(i),
+                        type,
+                        buildFollowUpCategory(q.category(), i + 1),
+                        true,
+                        mainQuestionIndex
                 ));
             }
         }
-        
         return questions;
     }
-    
+
     private QuestionType parseQuestionType(String typeStr) {
         try {
             return QuestionType.valueOf(typeStr.toUpperCase());
@@ -223,53 +189,42 @@ public class InterviewQuestionService {
             return QuestionType.JAVA_BASIC;
         }
     }
-    
-    /**
-     * 生成默认问题（备用）
-     */
+
     private List<InterviewQuestionDTO> generateDefaultQuestions(int count) {
         List<InterviewQuestionDTO> questions = new ArrayList<>();
-        
+
         String[][] defaultQuestions = {
-            {"请介绍一下你在简历中提到的最重要的项目，你在其中承担了什么角色？", "PROJECT", "项目经历"},
-            {"MySQL的索引有哪些类型？B+树索引的原理是什么？", "MYSQL", "MySQL"},
-            {"Redis支持哪些数据结构？各自的使用场景是什么？", "REDIS", "Redis"},
-            {"Java中HashMap的底层实现原理是什么？JDK8做了哪些优化？", "JAVA_COLLECTION", "Java集合"},
-            {"synchronized和ReentrantLock有什么区别？", "JAVA_CONCURRENT", "Java并发"},
-            {"Spring的IoC和AOP原理是什么？", "SPRING", "Spring"},
-            {"MySQL事务的ACID特性是什么？隔离级别有哪些？", "MYSQL", "MySQL"},
-            {"Redis的持久化机制有哪些？RDB和AOF的区别？", "REDIS", "Redis"},
-            {"Java的垃圾回收机制是怎样的？常见的GC算法有哪些？", "JAVA_BASIC", "Java基础"},
-            {"线程池的核心参数有哪些？如何合理配置？", "JAVA_CONCURRENT", "Java并发"},
+                {"请介绍一下你在简历中提到的最重要的项目，你在其中承担了什么角色？", "PROJECT", "项目经历"},
+                {"MySQL的索引有哪些类型？B+树索引的原理是什么？", "MYSQL", "MySQL"},
+                {"Redis支持哪些数据结构？各自的使用场景是什么？", "REDIS", "Redis"},
+                {"Java中HashMap的底层实现原理是什么？JDK8做了哪些优化？", "JAVA_COLLECTION", "Java集合"},
+                {"synchronized和ReentrantLock有什么区别？", "JAVA_CONCURRENT", "Java并发"},
+                {"Spring的IoC和AOP原理是什么？", "SPRING", "Spring"},
+                {"MySQL事务的ACID特性是什么？隔离级别有哪些？", "MYSQL", "MySQL"},
+                {"Redis的持久化机制有哪些？RDB和AOF的区别？", "REDIS", "Redis"},
+                {"Java的垃圾回收机制是怎样的？常见的GC算法有哪些？", "JAVA_BASIC", "Java基础"},
+                {"线程池的核心参数有哪些？如何合理配置？", "JAVA_CONCURRENT", "Java并发"},
         };
-        
+
         int index = 0;
         for (int i = 0; i < Math.min(count, defaultQuestions.length); i++) {
             String mainQuestion = defaultQuestions[i][0];
             QuestionType type = QuestionType.valueOf(defaultQuestions[i][1]);
             String category = defaultQuestions[i][2];
-            questions.add(InterviewQuestionDTO.create(
-                index++,
-                mainQuestion,
-                type,
-                category,
-                false,
-                null
-            ));
+            questions.add(InterviewQuestionDTO.create(index++, mainQuestion, type, category, false, null));
 
             int mainQuestionIndex = index - 1;
             for (int j = 0; j < followUpCount; j++) {
                 questions.add(InterviewQuestionDTO.create(
-                    index++,
-                    buildDefaultFollowUp(mainQuestion, j + 1),
-                    type,
-                    buildFollowUpCategory(category, j + 1),
-                    true,
-                    mainQuestionIndex
+                        index++,
+                        buildDefaultFollowUp(mainQuestion, j + 1),
+                        type,
+                        buildFollowUpCategory(category, j + 1),
+                        true,
+                        mainQuestionIndex
                 ));
             }
         }
-        
         return questions;
     }
 
@@ -278,10 +233,10 @@ public class InterviewQuestionService {
             return List.of();
         }
         return followUps.stream()
-            .filter(item -> item != null && !item.isBlank())
-            .map(String::trim)
-            .limit(followUpCount)
-            .collect(Collectors.toList());
+                .filter(item -> item != null && !item.isBlank())
+                .map(String::trim)
+                .limit(followUpCount)
+                .collect(Collectors.toList());
     }
 
     private String buildFollowUpCategory(String category, int order) {
@@ -294,5 +249,45 @@ public class InterviewQuestionService {
             return "基于“" + mainQuestion + "”，请结合你亲自做过的一个真实场景展开说明。";
         }
         return "基于“" + mainQuestion + "”，如果线上出现异常，你会如何定位并给出修复方案？";
+    }
+
+    /**
+     * 压缩简历文本，限制长度
+     */
+    private String compressResume(String resumeText) {
+        if (resumeText == null) return "";
+        if (resumeText.length() <= 1000) {
+            return resumeText;
+        }
+        return resumeText.substring(0, 1000) + "...[简历已截断]";
+    }
+
+    /**
+     * 动态生成追问（对话式）
+     */
+    public String generateFollowUp(String resumeText, String chatHistory, String lastAnswer, int round, int topicDepth, String currentTopic, int maxTotalRounds) {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("resumeText", compressResume(resumeText));  // 使用压缩后的简历
+        variables.put("chatHistory", chatHistory != null ? chatHistory : "[]");
+        variables.put("lastAnswer", lastAnswer);
+        variables.put("round", round);
+        variables.put("topicDepth", topicDepth);
+        variables.put("currentTopic", currentTopic != null ? currentTopic : "");
+        variables.put("maxTopicDepth", 3);
+        variables.put("maxTotalRounds", maxTotalRounds);
+
+        String systemPrompt = dynamicSystemPromptTemplate.render(variables);
+        String userPrompt = dynamicUserPromptTemplate.render(variables);
+
+        String response = chatClient.prompt()
+                .system(systemPrompt)
+                .user(userPrompt)
+                .options(org.springframework.ai.openai.OpenAiChatOptions.builder()
+                        .maxTokens(300)  // 限制输出长度
+                        .build())
+                .call()
+                .content();
+
+        return response;
     }
 }

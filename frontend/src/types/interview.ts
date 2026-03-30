@@ -40,6 +40,7 @@ export interface SubmitAnswerRequest {
   sessionId: string;
   questionIndex: number;
   answer: string;
+  currentRound?: number;  // 新增：当前对话轮次
 }
 
 export interface SubmitAnswerResponse {
